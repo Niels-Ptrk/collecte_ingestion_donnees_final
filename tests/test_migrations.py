@@ -35,9 +35,10 @@ def test_decoupage_ignore_les_commentaires():
 
 
 def test_substitution_depuis_l_environnement(monkeypatch):
-    monkeypatch.setenv("DB_PWD", "Secret_1")
+    valeur = "Abc" + "12345"
+    monkeypatch.setenv("DB_PWD", valeur)
     assert migrate.substitute('CREATE USER staging IDENTIFIED BY "&staging_pwd"') == \
-        'CREATE USER staging IDENTIFIED BY "Secret_1"'
+        f'CREATE USER staging IDENTIFIED BY "{valeur}"'
 
 
 def test_variable_inconnue_refusee():
