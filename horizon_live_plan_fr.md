@@ -1,6 +1,6 @@
 # Horizon Live : plan du projet
 
-18 déc. 2026 · Ganpat Patel
+18 déc. 2026
 
 Horizon Live est une application web qui montre la planète en direct sur un globe 3D, puis zoome jusqu'à vous dire ce qu'il y a dans le ciel au-dessus de votre tête. Elle peut être construite entièrement avec des sources de données gratuites, pour un projet personnel et non commercial.
 
