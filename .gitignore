@@ -7,7 +7,7 @@
 wallet/
 
 # Notes personnelles, hors projet (Horizon Live)
-horizon_live_plan_*.md
+horizon_live_plan_en.md
 
 # Python
 __pycache__/
