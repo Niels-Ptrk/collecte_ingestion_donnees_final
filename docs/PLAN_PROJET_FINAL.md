@@ -599,7 +599,7 @@ Le sujet demande que **chacun puisse montrer ses étapes dans l'historique Git**
 porte donc **une source de bout en bout** (connecteur, contrat, integration, une question du
 mart) **et une brique commune**. Les noms sont à remplir ; A, B et C ont une charge équivalente.
 
-| | **Membre A** : ____________ | **Membre B** : ____________ | **Membre C** : ____________ |
+| | **Membre A** : Ganpat | **Membre B** : ____________ | **Membre C** : ____________ |
 |---|---|---|---|
 | **Sa source** | USGS (séismes) | NASA EONET (feux, tempêtes, volcans) | OurAirports (référentiel aéroports) |
 | **Étape 1 – Squelette** | Migrations communes 000–002 (schémas, `checkpoints`, `runs`) + `seismes_raw` / `seismes_rejets` | `eonet_raw` / `eonet_rejets` | `aeroports_raw` ; structure du dépôt (`requirements.txt`, `.env.example`, `store.py`, `http.py` repris des TP) |
