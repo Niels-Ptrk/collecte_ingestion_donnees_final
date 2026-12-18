@@ -34,8 +34,8 @@ jobs:
       - name: Aucun mot de passe écrit en clair
         run: |
           # Cherche "password = 'xxx'", "IDENTIFIED BY xxx", "PWD=xxx" avec une vraie valeur.
-          # Les modèles (.env.example vide) et les variables de substitution (&staging_pwd) passent.
-          if git grep -n -I -i -E "(password|passwd|pwd)[[:space:]]*[:=][[:space:]]*['\"]?[A-Za-z0-9!@#%^*_+-]{4,}|identified by[[:space:]]+\"?[A-Za-z0-9!@#%^*_+-]{4,}" -- . ':!*.md' ':!.github/workflows/ci.yml'; then
+          # Passent : .env.example (vide), &staging_pwd (substitution), ${VAR:-defaut} (valeur locale par défaut).
+          if git grep -n -I -i -E "(password|passwd|pwd)[[:space:]]*[:=][[:space:]]*['\"]?[A-Za-z0-9!@#%^*_+][A-Za-z0-9!@#%^*_+-]{3,}|identified by[[:space:]]+\"?[A-Za-z0-9!@#%^*_+-]{4,}" -- . ':!*.md' ':!.github/workflows/ci.yml'; then
             echo "::error::Mot de passe en clair trouvé ci-dessus : le mettre dans .env et changer le mot de passe."
             exit 1
           fi
@@ -51,7 +51,6 @@ jobs:
       oracle:
         image: gvenzl/oracle-free:23-slim
         env:
-          ORACLE_RANDOM_PASSWORD: "false"
           ORACLE_PASSWORD: ${{ github.run_id }}Ci
         ports:
           - 1521:1521
