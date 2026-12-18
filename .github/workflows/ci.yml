@@ -43,3 +43,43 @@ jobs:
         run: |
           bad=$(git ls-files -z | xargs -0 file --mime-encoding | grep -E 'utf-16|utf-32' || true)
           if [ -n "$bad" ]; then echo "::error::Fichiers non UTF-8 : $bad"; exit 1; fi
+
+  migrations:
+    name: Migrations sur une base neuve
+    runs-on: ubuntu-latest
+    services:
+      oracle:
+        image: gvenzl/oracle-free:23-slim
+        env:
+          ORACLE_RANDOM_PASSWORD: "false"
+          ORACLE_PASSWORD: ${{ github.run_id }}Ci
+        ports:
+          - 1521:1521
+        options: >-
+          --health-cmd healthcheck.sh
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 30
+          --health-start-period 60s
+    env:
+      DB_DSN: localhost:1521/FREEPDB1
+      ORACLE_ADMIN_PWD: ${{ github.run_id }}Ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements.txt
+      - name: Mots de passe jetables pour ce run
+        run: |
+          for v in DB_PWD INTEGRATION_PWD MART_PWD; do
+            p="Ci$(openssl rand -hex 8)"
+            echo "::add-mask::$p"
+            echo "$v=$p" >> "$GITHUB_ENV"
+          done
+      - name: Appliquer toutes les migrations
+        run: python scripts/migrate.py
+      - name: Relancer ne refait rien
+        run: python scripts/migrate.py | tee out.txt && grep -q "Base à jour" out.txt
