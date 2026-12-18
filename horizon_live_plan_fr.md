@@ -96,6 +96,41 @@ L'étape 5 est la plus difficile, car les boussoles des téléphones dérivent e
 
 Idées pour plus tard : utiliser la hauteur des bâtiments d'OpenStreetMap pour dire quand un avion est caché, ajouter un son de battement de cœur pour les séismes et tenir un carnet des avions repérés.
 
+## Répartition de l'application entre les trois membres
+
+Mêmes membres A, B et C que dans le plan du projet final (`docs/PLAN_PROJET_FINAL.md`), noms à
+remplir. Chacun garde dans l'application le domaine qu'il porte dans le pipeline : A les séismes
+et le backend, B l'interface et les événements naturels, C les avions et les aéroports.
+
+| | **Membre A** : ____________ | **Membre B** : ____________ | **Membre C** : ____________ |
+|---|---|---|---|
+| **Son rôle** | Backend | Frontend et globe | Avions, ISS et vue Ciel |
+| **Socle commun** | Squelette FastAPI, collecteurs en tâche de fond, cache mémoire, « dernière copie valide » et signal « retardé » par couche | Squelette React + Vite, globe MapLibre, zoom continu globe → rue, menu des couches, badge « retardé », crédits OpenStreetMap et Open-Meteo | Contrat d'API entre front et back (schéma OpenAPI généré par FastAPI) et données d'exemple pour que chacun travaille sans réseau |
+| **Étape 1 – Globe vivant** | Couche séismes USGS (backend) + ondes des séismes récents (avec B) | Couches EONET (tempêtes, feux, volcans) et aurores NOAA, du backend à l'affichage | Tests de résistance : un flux en panne ne casse pas la page |
+| **Étape 2 – Avions et ISS** | Budget de crédits OpenSky côté backend (compteur, arrêt avant 4 000 par jour) | Animation fluide des avions entre deux mises à jour | Collecteurs OpenSky et CelesTrak, calcul de l'orbite de l'ISS, couches avions et ISS |
+| **Étape 3 – Curseur temporel** | PostgreSQL + PostGIS, table `events` (clé unique `source, source_id`), API d'historique | Contrôle de relecture (curseur, lecture, vitesse) | Table `airports` chargée depuis OurAirports |
+| **Étape 4 – Au-dessus de moi ?** | Position arrondie côté backend (vie privée), mise en cache des réponses Nominatim (1 requête/s) | Plongée vers la position, recherche de lieux, liste des avions au-dessus | Calcul des avions au-dessus d'un point, modèle et trajet via adsbdb (non stockés), nuages Open-Meteo |
+| **Étape 5 – Pointer et identifier** | HTTPS en local et hébergement de test | Lecture de la boussole et des capteurs de mouvement dans le navigateur, autorisations | Calcul de la direction et de l'élévation de chaque avion, choix de l'avion visé |
+| **Teste sur** | Ordinateur | iPhone | Téléphone Android |
+| **Relit les PR de** | B | C | A |
+
+Comment on travaille :
+
+- **Le contrat d'API d'abord** : C le publie au début, avec des données d'exemple. B peut alors
+  construire l'interface sans attendre le backend de A, et A peut coder le backend sans interface.
+- **Mêmes règles Git que le cours** : une branche par fonctionnalité (`feature/couche-seismes`,
+  `feature/avions-iss`…), une PR relue par un autre membre, fusion par merge commit, jamais de
+  commit direct sur `main`.
+- **Secrets** : les identifiants OpenSky restent dans `.env` côté backend, jamais dans le front ni
+  dans Git.
+- **Le code de l'étape 1 déjà écrit** est repris : A en récupère la partie backend, B la partie
+  interface.
+- **L'étape 5 se fait à deux** (B et C), parce qu'elle mêle capteurs du téléphone et calcul de
+  position. La liste de l'étape 4 reste la solution de repli.
+- **Lien avec le projet du cours** : les séismes et événements que le pipeline range en
+  integration sont les mêmes que ceux de la table `events`. L'étape 3 de l'application peut s'en
+  servir plus tard, sans refaire la collecte.
+
 ## Limites et règles
 
 Le quota quotidien d'OpenSky est la principale limite à la croissance.
