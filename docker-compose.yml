@@ -1,0 +1,27 @@
+# Les services du projet. Les valeurs secrètes viennent de .env (jamais commité).
+#
+#   docker compose up -d oracle        Oracle seul (assez pour coder un connecteur)
+#   docker compose ps                  attendre "healthy" (2 à 3 minutes au premier démarrage)
+#   docker compose down                arrêter (les données restent)
+#   docker compose down -v             tout effacer, y compris la base
+
+services:
+  oracle:
+    image: gvenzl/oracle-free:23-slim
+    container_name: horizon-oracle
+    environment:
+      ORACLE_PASSWORD: ${ORACLE_ADMIN_PWD:?ORACLE_ADMIN_PWD manquant dans .env}
+    ports:
+      - "${ORACLE_PORT:-1521}:1521"
+    volumes:
+      - horizon-oracle-data:/opt/oracle/oradata
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    restart: unless-stopped
+
+volumes:
+  horizon-oracle-data:
