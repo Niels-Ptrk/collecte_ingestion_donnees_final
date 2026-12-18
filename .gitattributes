@@ -1,0 +1,7 @@
+# Fins de ligne LF dans le dépôt, quel que soit le système (Windows inclus) :
+# évite les diffs où toutes les lignes changent.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.pdf binary
