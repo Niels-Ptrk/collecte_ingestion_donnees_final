@@ -599,7 +599,7 @@ Le sujet demande que **chacun puisse montrer ses étapes dans l'historique Git**
 porte donc **une source de bout en bout** (connecteur, contrat, integration, une question du
 mart) **et une brique commune**. Les noms sont à remplir ; A, B et C ont une charge équivalente.
 
-| | **Membre A** : Ganpat | **Membre B** : ____________ | **Membre C** : ____________ |
+| | **Membre A** : Ganpat | **Membre B** : Darryl | **Membre C** : Niels |
 |---|---|---|---|
 | **Sa source** | USGS (séismes) | NASA EONET (feux, tempêtes, volcans) | OurAirports (référentiel aéroports) |
 | **Étape 1 – Squelette** | Migrations communes 000–002 (schémas, `checkpoints`, `runs`) + `seismes_raw` / `seismes_rejets` | `eonet_raw` / `eonet_rejets` | `aeroports_raw` ; structure du dépôt (`requirements.txt`, `.env.example`, `store.py`, `http.py` repris des TP) |
@@ -727,7 +727,7 @@ suffi pendant le backfill.
 - [ ] **Dépôts** : le sujet parle des dépôts **m1-db** et **m1-ingestion** du groupe. Ce dépôt
       devient-il m1-ingestion, avec un nouveau dépôt m1-db ? Ou un seul dépôt avec deux dossiers,
       si le prof l'accepte ?
-- [ ] **Noms des trois membres** dans le tableau de la section 13 (A, B, C).
+- [x] **Noms des trois membres** : A = Ganpat, B = Darryl, C = Niels (section 13).
 - [ ] **Date de la séance 6**.
 - [ ] Une base Oracle commune ou une par personne ? (Conseil : une par personne, mêmes migrations.)
 - [ ] Ressources de la séance 5 du prof (monitoring) disponibles ?
