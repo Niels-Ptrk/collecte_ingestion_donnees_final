@@ -1,0 +1,34 @@
+# Secrets : jamais dans le dépôt (il est public)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+wallet/
+
+# Notes personnelles, hors projet (Horizon Live)
+horizon_live_plan_*.md
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Données et fichiers produits par les runs
+data/
+*.log
+*.raw.json
+
+# Airflow local
+logs/
+airflow.db
+
+# Éditeurs et système
+.vscode/
+.idea/
+.DS_Store
