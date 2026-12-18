@@ -1,9 +1,55 @@
 # Les services du projet. Les valeurs secrètes viennent de .env (jamais commité).
+# Chaque groupe de services ne démarre que si on le demande, pour économiser la mémoire :
 #
-#   docker compose up -d oracle        Oracle seul (assez pour coder un connecteur)
-#   docker compose ps                  attendre "healthy" (2 à 3 minutes au premier démarrage)
-#   docker compose down                arrêter (les données restent)
-#   docker compose down -v             tout effacer, y compris la base
+#   docker compose up -d oracle                          Oracle seul (assez pour coder un connecteur)
+#   docker compose --profile airflow up -d               + Airflow   -> http://localhost:8080 (airflow / airflow)
+#   docker compose --profile monitoring up -d            + Prometheus (:9090) et Grafana (:3000)
+#   docker compose --profile airflow --profile monitoring up -d    tout (6 Go de mémoire Docker conseillés)
+#
+#   docker compose ps                    état des services ("healthy" = prêt)
+#   docker compose --profile "*" stop    tout arrêter (les données restent)
+#   docker compose --profile "*" down -v tout effacer, y compris la base
+
+x-airflow-common: &airflow-common
+  image: apache/airflow:3.3.2
+  profiles: ["airflow"]
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PWD:-airflow}@airflow-db/airflow
+    AIRFLOW__CORE__FERNET_KEY: ''
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
+    AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: 'http://airflow-apiserver:8080/execution/'
+    AIRFLOW__API_AUTH__JWT_SECRET: 'horizon-projet-de-cours'
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: 'true'
+    AIRFLOW__CORE__DEFAULT_TIMEZONE: 'UTC'
+    # Leçon du TP4 : sans ce réglage, "@daily" donne un intervalle vide dans Airflow 3.
+    # Avec : le run qui démarre le 11/12 couvre [10/12, 11/12), comme dans le cours.
+    AIRFLOW__SCHEDULER__CREATE_CRON_DATA_INTERVALS: 'true'
+    # Leçon du TP4 : peu de tâches à la fois, sinon un portable à 8 Go manque de mémoire.
+    AIRFLOW__CORE__PARALLELISM: '4'
+    AIRFLOW__CORE__MAX_ACTIVE_TASKS_PER_DAG: '3'
+    # Nos dépendances (requirements.txt), installées au démarrage de chaque conteneur.
+    _PIP_ADDITIONAL_REQUIREMENTS: 'oracledb requests pydantic python-dotenv prometheus-client'
+    # Le dépôt est monté dans /opt/airflow/projet : les DAG importent ingest/ et transform/.
+    PYTHONPATH: /opt/airflow/projet
+    # Mêmes variables que .env ; seule l'adresse d'Oracle change (le nom du service, vu du conteneur).
+    DB_DSN: oracle:1521/FREEPDB1
+    DB_PWD: ${DB_PWD:?DB_PWD manquant dans .env}
+    INTEGRATION_PWD: ${INTEGRATION_PWD:?INTEGRATION_PWD manquant dans .env}
+    MART_PWD: ${MART_PWD:?MART_PWD manquant dans .env}
+    # simulate_failure n'est volontairement PAS déclarée ici : une variable d'environnement
+    # masquerait celle de l'interface (Admin > Variables). Leçon du TP4.
+  volumes:
+    - ./:/opt/airflow/projet
+    - ./dags:/opt/airflow/dags
+    - ./airflow/logs:/opt/airflow/logs
+    - ./data:/opt/airflow/data
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on: &airflow-common-depends-on
+    airflow-db:
+      condition: service_healthy
 
 services:
   oracle:
@@ -23,5 +69,136 @@ services:
       start_period: 60s
     restart: unless-stopped
 
+  # ---------- Airflow (profil "airflow") ----------
+  airflow-db:
+    image: postgres:16
+    container_name: horizon-airflow-db
+    profiles: ["airflow"]
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PWD:-airflow}   # base interne d'Airflow, jamais exposée
+      POSTGRES_DB: airflow
+    volumes:
+      - horizon-airflow-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow-common
+    container_name: horizon-airflow-init
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        mkdir -p /opt/airflow/{logs,data}
+        chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/{logs,data}
+        exec /entrypoint airflow version
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_DB_MIGRATE: 'true'
+      _AIRFLOW_WWW_USER_CREATE: 'true'
+      _AIRFLOW_WWW_USER_USERNAME: airflow
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_UI_PWD:-airflow}   # interface locale ; à changer dans .env si besoin
+      _PIP_ADDITIONAL_REQUIREMENTS: ''
+    user: "0:0"
+
+  airflow-apiserver:
+    <<: *airflow-common
+    container_name: horizon-airflow-apiserver
+    command: api-server
+    ports:
+      - "${AIRFLOW_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: horizon-airflow-scheduler
+    command: scheduler
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8974/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    container_name: horizon-airflow-dag-processor
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  # Pour les commandes airflow (backfill, tests) :
+  #   docker compose --profile airflow run --rm airflow-cli airflow dags list
+  airflow-cli:
+    <<: *airflow-common
+    container_name: horizon-airflow-cli
+    environment:
+      <<: *airflow-common-env
+      CONNECTION_CHECK_MAX_COUNT: "0"
+    command: ["bash", "-c", "airflow"]
+
+  # ---------- Monitoring (profil "monitoring") ----------
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: horizon-prometheus
+    profiles: ["monitoring"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: horizon-grafana
+    profiles: ["monitoring"]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PWD:?GRAFANA_ADMIN_PWD manquant dans .env}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - horizon-grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
 volumes:
   horizon-oracle-data:
+  horizon-airflow-db:
+  horizon-grafana-data:

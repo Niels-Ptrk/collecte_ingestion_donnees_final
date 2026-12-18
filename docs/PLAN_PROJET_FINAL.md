@@ -173,21 +173,22 @@ le premier commit, et un manquement coûte des points (mot de passe dans l'histo
 - Toute écriture laisse une trace : `run_id`, `source`, `endpoint`, `ingested_at` sur chaque ligne
   de staging, et une ligne par run dans `staging.runs`.
 
-### Dépôts
+### Dépôt
 
-Le sujet demande les dépôts **m1-db** et **m1-ingestion** du groupe. Organisation proposée
-(à confirmer, voir section 15) :
+Un seul dépôt pour le groupe, avec les migrations dans `db/` (décision du 18/12/2026, à confirmer
+avec le prof, qui parle de dépôts m1-db et m1-ingestion). Plus simple à trois : un clone, un seul
+circuit de PR.
 
 ```text
-m1-db (migrations)                     m1-ingestion (ce dépôt)
-└── migrations/                        ├── ingest/        connecteurs, store, http, validation, metrics
-    ├── 000_create_schemas.sql         ├── transform/     run.py + un fichier SQL par table integration/mart
-    ├── 001_…                          ├── dags/          pipeline_horizon.py (orchestration seule)
-    └── …                              ├── monitoring/    exporter.py, prometheus.yml, alerts.yml, grafana/
-                                       ├── tests/
-                                       ├── docs/          architecture, adr/, RUNBOOK.md, captures
-                                       ├── docker-compose.yml, .env.example, requirements.txt
-                                       └── README.md      tout lancer de zéro
+db/migrations/     la structure de la base, fichiers SQL numérotés (scripts/migrate.py)
+ingest/            connecteurs ; briques communes : config, db, http, store, checkpoints, runs
+transform/         run.py + un fichier SQL par table integration/mart
+dags/              les DAG (orchestration seule)
+monitoring/        exporter.py, prometheus.yml, alerts.yml, grafana/
+scripts/           migrate.py, verifier_installation.py
+tests/             lancés par la CI à chaque PR
+docs/              plan, installation, architecture, adr/, RUNBOOK.md, captures
+docker-compose.yml, .env.example, requirements.txt, README.md, CONTRIBUTING.md
 ```
 
 ### Ce qu'on réutilise de nos TP
@@ -209,7 +210,7 @@ testé sur ces règles.
 
 ## 5. Étape 1 – Le squelette (séance 1)
 
-**Branche :** `feature/squelette-schemas` (m1-db)
+**Branche :** `feature/squelette-schemas` · **Fait** (migrations 000–008, vérifiées sur une base neuve)
 **Règle de la séance :** on stocke le brut tel quel ; le script d'ingestion ne crée jamais de
 table ; **avant la première ligne de Python, la base refuse déjà ce qui ne doit pas entrer**.
 
@@ -217,14 +218,15 @@ table ; **avant la première ligne de Python, la base refuse déjà ce qui ne do
 
 | N° | Fichier | Connecté en | Contenu |
 |---|---|---|---|
-| 000 | `create_schemas.sql` | admin | Les trois utilisateurs `staging`, `integration`, `mart`, leurs quotas et droits minimum ; mots de passe **lus depuis des variables de substitution SQL\*Plus** (`&staging_pwd`), jamais écrits en clair |
-| 001 | `staging_checkpoints.sql` | staging | `checkpoints (source, intervalle_debut, dernier_offset, updated_at, PK(source, intervalle_debut))` |
-| 002 | `staging_runs.sql` | staging | `runs (run_id, source, debut, fin, statut, lus, inseres, doublons, rejetes, duree_s, erreur)` : le journal qui alimente le monitoring |
+| 000 | `create_schemas.sql` | admin | Les trois utilisateurs `staging`, `integration`, `mart`, leurs quotas et droits minimum ; mots de passe en variables de substitution (`&staging_pwd`), remplacés depuis `.env` par `scripts/migrate.py`, jamais écrits en clair |
+| 001 | `staging_checkpoints.sql` | staging | `checkpoints (source, intervalle_debut TIMESTAMP UTC, curseur, updated_at, PK(source, intervalle_debut))` |
+| 002 | `staging_runs.sql` | staging | `runs (run_id, source, intervalle_debut, intervalle_fin, debut, fin, statut, lus, inseres, doublons, rejetes, erreur)` : le journal qui alimente le monitoring |
 | 003 | `staging_seismes_raw.sql` | staging | Modèle ci-dessous |
 | 004 | `staging_seismes_rejets.sql` | staging | Même forme + `rejection_reason VARCHAR2(2000) NOT NULL` |
 | 005 | `staging_eonet_raw.sql` | staging | Modèle ci-dessous |
 | 006 | `staging_eonet_rejets.sql` | staging | Idem |
 | 007 | `staging_aeroports_raw.sql` | staging | Une ligne par aéroport du CSV, en JSON |
+| 008 | `staging_aeroports_rejets.sql` | staging | Idem |
 
 Modèle d'une table de staging (celle de la séance 1, plus l'identifiant externe et des CHECK) :
 
@@ -253,7 +255,7 @@ crée qu'une ligne de plus.
 - Une démonstration SQL montre les refus, **sans Python** : insérer deux fois le même
   `payload_hash` → `ORA-00001` ; un `payload` qui n'est pas du JSON → refus ; un hash mal formé →
   violation du CHECK.
-- README de m1-db : tableau des migrations, schéma de connexion, commandes `sqlplus`.
+- `db/README.md` : tableau des migrations, comment les appliquer ; `db/demo_refus.sql` montre les refus.
 
 ---
 
@@ -316,16 +318,16 @@ Le flux continue, rien n'est perdu, et le taux de rejet devient un signal (étap
 
 ### 7.2 Ranger : staging → integration
 
-Migrations m1-db (suite) :
+Migrations (suite) :
 
 | N° | Contenu | Connecté en |
 |---|---|---|
-| 008 | `GRANT SELECT ON seismes_raw TO integration` | staging |
-| 009 | `GRANT SELECT ON eonet_raw TO integration` | staging |
-| 010 | `GRANT SELECT ON aeroports_raw TO integration` | staging |
-| 011 | `integration.seismes` : `seisme_id` UNIQUE, `survenu_at TIMESTAMP` (UTC), `magnitude`, `mag_type`, `type_evenement`, `statut`, `lieu`, `zone`, `latitude`, `longitude`, `profondeur_km`, `revise_at`, `staging_id`, `transformed_at` | integration |
-| 012 | `integration.evenements` (`evenement_id` UNIQUE, titre, catégorie, ouvert_at, ferme_at…) et `integration.evenement_positions` (UNIQUE `evenement_id, observe_at`) | integration |
-| 013 | `integration.aeroports` (`ident` UNIQUE, nom, type, pays, ville, latitude, longitude) | integration |
+| 009 | `GRANT SELECT ON seismes_raw TO integration` | staging |
+| 010 | `GRANT SELECT ON eonet_raw TO integration` | staging |
+| 011 | `GRANT SELECT ON aeroports_raw TO integration` | staging |
+| 012 | `integration.seismes` : `seisme_id` UNIQUE, `survenu_at TIMESTAMP` (UTC), `magnitude`, `mag_type`, `type_evenement`, `statut`, `lieu`, `zone`, `latitude`, `longitude`, `profondeur_km`, `revise_at`, `staging_id`, `transformed_at` | integration |
+| 013 | `integration.evenements` (`evenement_id` UNIQUE, titre, catégorie, ouvert_at, ferme_at…) et `integration.evenement_positions` (UNIQUE `evenement_id, observe_at`) | integration |
+| 014 | `integration.aeroports` (`ident` UNIQUE, nom, type, pays, ville, latitude, longitude) | integration |
 
 La transformation, une par fichier dans `transform/`, sur le modèle du TP3 :
 
@@ -342,10 +344,10 @@ révision réelle d'un séisme (magnitude changée) donne **1** puis **0**.
 
 | N° | Contenu |
 |---|---|
-| 014 | `GRANT SELECT` sur `seismes`, `evenements`, `evenement_positions`, `aeroports` à `mart`, une table par ligne |
-| 015 | `mart.seismes_zone_jour (jour, zone, nb_seismes, magnitude_max, magnitude_moyenne, nb_forts, computed_at, PK(jour, zone))` + vue `v_seismes_zone_jour` aux noms parlants |
-| 016 | `mart.evenements_categorie_semaine (semaine, categorie, nb_actifs, nb_nouveaux, nb_clos, duree_moyenne_jours, nb_evenements, computed_at, PK(semaine, categorie))` + vue |
-| 017 (Q3) | `mart.seismes_proches_aeroports (jour, aeroport_ident, aeroport_nom, pays, nb_seismes_forts, magnitude_max, distance_min_km, computed_at, PK(jour, aeroport_ident))` + vue ; distance calculée en SQL (formule de haversine) |
+| 015 | `GRANT SELECT` sur `seismes`, `evenements`, `evenement_positions`, `aeroports` à `mart`, une table par ligne |
+| 016 | `mart.seismes_zone_jour (jour, zone, nb_seismes, magnitude_max, magnitude_moyenne, nb_forts, computed_at, PK(jour, zone))` + vue `v_seismes_zone_jour` aux noms parlants |
+| 017 | `mart.evenements_categorie_semaine (semaine, categorie, nb_actifs, nb_nouveaux, nb_clos, duree_moyenne_jours, nb_evenements, computed_at, PK(semaine, categorie))` + vue |
+| 018 (Q3) | `mart.seismes_proches_aeroports (jour, aeroport_ident, aeroport_nom, pays, nb_seismes_forts, magnitude_max, distance_min_km, computed_at, PK(jour, aeroport_ident))` + vue ; distance calculée en SQL (formule de haversine) |
 
 Règles reprises du TP3 :
 
@@ -429,7 +431,7 @@ signaux**, par source, et **la fraîcheur se mesure côté base**.
 | Fraîcheur | Depuis quand n'a-t-on rien reçu ? | `SELECT MAX(ingested_at) FROM seismes_raw` (côté base) | `pipeline_last_success_timestamp_seconds` |
 | Volume | Combien de lignes, comparé à d'habitude ? | `inseres` par run dans `staging.runs` | `pipeline_rows_ingested_total` |
 | Erreurs | Quelle part est rejetée ou échoue ? | `rejetes` par run, runs en échec | `pipeline_rows_rejected_total`, `pipeline_run_failures_total` |
-| Latence | Combien de temps ça prend ? | `duree_s` par run | `pipeline_run_duration_seconds` (histogramme) |
+| Latence | Combien de temps ça prend ? | `fin - debut` par run | `pipeline_run_duration_seconds` (histogramme) |
 
 Les tâches Airflow sont courtes : elles ne peuvent pas exposer `/metrics` elles-mêmes. Chaque
 connecteur écrit donc une ligne dans `staging.runs` à la fin de son run, et un petit service
@@ -521,7 +523,7 @@ Une personne qui clone le dépôt doit tout lancer sans nous :
 
 1. Prérequis : Docker (6 Go de mémoire conseillés), Python 3.12, SQL Developer ou `sqlplus`.
 2. `cp .env.example .env`, remplir les mots de passe.
-3. Démarrer Oracle, appliquer les migrations de m1-db dans l'ordre.
+3. Démarrer Oracle, `python scripts/migrate.py`.
 4. `docker compose up -d` : Airflow, Prometheus, Grafana.
 5. Charger le référentiel aéroports, lancer un run, ouvrir le mart.
 6. Lancer les tests : `pytest`.
@@ -599,10 +601,10 @@ Le sujet demande que **chacun puisse montrer ses étapes dans l'historique Git**
 porte donc **une source de bout en bout** (connecteur, contrat, integration, une question du
 mart) **et une brique commune**. Les noms sont à remplir ; A, B et C ont une charge équivalente.
 
-| | **Membre A** : Ganpat | **Membre B** : ____________ | **Membre C** : ____________ |
+| | **Membre A** : Ganpat | **Membre B** : Darryl | **Membre C** : Niels |
 |---|---|---|---|
 | **Sa source** | USGS (séismes) | NASA EONET (feux, tempêtes, volcans) | OurAirports (référentiel aéroports) |
-| **Étape 1 – Squelette** | Migrations communes 000–002 (schémas, `checkpoints`, `runs`) + `seismes_raw` / `seismes_rejets` | `eonet_raw` / `eonet_rejets` | `aeroports_raw` ; structure du dépôt (`requirements.txt`, `.env.example`, `store.py`, `http.py` repris des TP) |
+| **Étape 1 – Squelette** | **Fait** : migrations 000–008 pour les trois sources, structure du dépôt, CI, installation Docker (Oracle, Airflow, monitoring) | — (fait par A) | — (fait par A) |
 | **Étape 2 – Connecteur** | `ingest/usgs.py` : intervalle, pagination `offset`, retry, checkpoint | `ingest/eonet.py` : intervalle, découpage par jour, retry, checkpoint | `ingest/aeroports.py` : téléchargement du CSV, chargement par lots, empreinte |
 | **Étape 3 – Vérifier** | Contrat Pydantic USGS + rejets | Contrat Pydantic EONET + rejets | Contrat OurAirports + `quality_report.py` pour les trois sources |
 | **Étape 3 – Ranger** | `integration.seismes` (MERGE, dernière révision) | `integration.evenements` et `evenement_positions` | `integration.aeroports` |
@@ -630,34 +632,34 @@ Pourquoi ce découpage :
 
 | Ordre | Branche | Dépôt | Étape | Qui |
 |---|---|---|---|---|
-| ✅ | `chore/gitignore` | m1-ingestion | 0 | – |
-| 1 | `feature/squelette-schemas` | m1-db | 1 | A |
-| 2 | `chore/structure-projet` (requirements, `.env.example`, `store.py`, `http.py`, tests) | m1-ingestion | 1–2 | C |
-| 3 | `chore/airflow-compose` (compose, réglages Airflow 3, montages) | m1-ingestion | 4 | B |
-| 4 | `feature/connecteur-usgs` | les deux | 2 | A |
-| 5 | `feature/connecteur-eonet` | les deux | 2 | B |
-| 6 | `feature/referentiel-aeroports` | les deux | 2 | C |
-| 7 | `feature/validation-usgs` | les deux | 3 | A |
-| 8 | `feature/validation-eonet` | les deux | 3 | B |
-| 9 | `feature/validation-aeroports-rapport-qualite` | les deux | 3 | C |
-| 10 | `feature/integration-seismes` | les deux | 3 | A |
-| 11 | `feature/integration-evenements` | les deux | 3 | B |
-| 12 | `feature/integration-aeroports` | les deux | 3 | C |
-| 13 | `feature/mart-seismes-zone-jour` (Q1) | les deux | 3 | A |
-| 14 | `feature/mart-evenements-semaine` (Q2) | les deux | 3 | B |
-| 15 | `feature/monitoring-signaux` (`exporter.py`, Prometheus) | m1-ingestion | 5 | C |
-| 16 | `feature/dag-pipeline` | m1-ingestion | 4 | B |
-| 17 | `feature/dag-fiabilite` | m1-ingestion | 4 | B |
-| 18 | `feature/dag-backfill` | m1-ingestion | 4 | B |
-| 19 | `feature/grafana-alertes` | m1-ingestion | 5 | C |
-| 20 | `feature/mart-seismes-aeroports` (Q3) | les deux | 3 | C |
-| 21 | `docs/architecture-adr-002` | m1-ingestion | 6 | A |
-| 22 | `docs/readme-de-zero-adr-001` | les deux | 6 | B |
-| 23 | `docs/runbook-adr-003` | m1-ingestion | 6 | C |
-| 24 | `feature/dashboard-mart` (bonus) | m1-ingestion | bonus | C |
-| 25 | `feature/kafka-opensky` (facultatif) | les deux | option | A |
+| ✅ | `chore/gitignore` | code | 0 | – |
+| ✅ | `chore/structure-projet` (requirements, `.env.example`, `store.py`, `http.py`, CI, tests) | code | 1–2 | A |
+| ✅ | `feature/squelette-schemas` (migrations 000–008, `migrate.py`) | db | 1 | A |
+| ✅ | `chore/airflow-compose` (Airflow, Prometheus, Grafana, installation) | code | 4–5 | A |
+| 4 | `feature/connecteur-usgs` | db + code | 2 | A |
+| 5 | `feature/connecteur-eonet` | db + code | 2 | B |
+| 6 | `feature/referentiel-aeroports` | db + code | 2 | C |
+| 7 | `feature/validation-usgs` | db + code | 3 | A |
+| 8 | `feature/validation-eonet` | db + code | 3 | B |
+| 9 | `feature/validation-aeroports-rapport-qualite` | db + code | 3 | C |
+| 10 | `feature/integration-seismes` | db + code | 3 | A |
+| 11 | `feature/integration-evenements` | db + code | 3 | B |
+| 12 | `feature/integration-aeroports` | db + code | 3 | C |
+| 13 | `feature/mart-seismes-zone-jour` (Q1) | db + code | 3 | A |
+| 14 | `feature/mart-evenements-semaine` (Q2) | db + code | 3 | B |
+| 15 | `feature/monitoring-signaux` (`exporter.py`, Prometheus) | code | 5 | C |
+| 16 | `feature/dag-pipeline` | code | 4 | B |
+| 17 | `feature/dag-fiabilite` | code | 4 | B |
+| 18 | `feature/dag-backfill` | code | 4 | B |
+| 19 | `feature/grafana-alertes` | code | 5 | C |
+| 20 | `feature/mart-seismes-aeroports` (Q3) | db + code | 3 | C |
+| 21 | `docs/architecture-adr-002` | code | 6 | A |
+| 22 | `docs/readme-de-zero-adr-001` | db + code | 6 | B |
+| 23 | `docs/runbook-adr-003` | code | 6 | C |
+| 24 | `feature/dashboard-mart` (bonus) | code | bonus | C |
+| 25 | `feature/kafka-opensky` (facultatif) | db + code | option | A |
 
-Les branches 1, 2 et 3 démarrent en même temps. Ensuite, chaque membre avance sur sa colonne ; les
+Les trois premières branches sont faites. Chaque membre avance maintenant sur sa colonne ; les
 seuls points d'attente sont : le DAG (16) attend les connecteurs fusionnés, et Q3 (20) attend
 `integration.seismes` (10).
 
@@ -724,12 +726,10 @@ suffi pendant le backfill.
 
 - [ ] **Validation du sujet** : envoyer la demi-page (annexe) au prof et attendre son accord avant
       l'étape 2.
-- [ ] **Dépôts** : le sujet parle des dépôts **m1-db** et **m1-ingestion** du groupe. Ce dépôt
-      devient-il m1-ingestion, avec un nouveau dépôt m1-db ? Ou un seul dépôt avec deux dossiers,
-      si le prof l'accepte ?
-- [ ] **Noms des trois membres** dans le tableau de la section 13 (A, B, C).
+- [x] **Dépôts** : un seul dépôt, migrations dans `db/` (à confirmer avec le prof).
+- [x] **Noms des trois membres** : A = Ganpat, B = Darryl, C = Niels (section 13).
 - [ ] **Date de la séance 6**.
-- [ ] Une base Oracle commune ou une par personne ? (Conseil : une par personne, mêmes migrations.)
+- [x] Une base Oracle **par personne**, mêmes migrations (voir `docs/INSTALLATION.md`).
 - [ ] Ressources de la séance 5 du prof (monitoring) disponibles ?
 
 ---

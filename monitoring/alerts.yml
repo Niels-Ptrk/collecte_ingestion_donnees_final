@@ -1,0 +1,5 @@
+# Les alertes du pipeline (étape 5) : rares, actionnables, adressées.
+# Les deux alertes prévues sont décrites dans docs/PLAN_PROJET_FINAL.md, section 9.
+groups:
+  - name: horizon
+    rules: []

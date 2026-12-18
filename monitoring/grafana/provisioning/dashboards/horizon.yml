@@ -1,0 +1,11 @@
+# Les dashboards sont des fichiers JSON du dépôt (monitoring/grafana/dashboards/) :
+# versionnés, relus en PR, chargés au démarrage. Un dashboard modifié dans l'interface
+# s'exporte (Share > Export > JSON) puis se commite ici.
+apiVersion: 1
+providers:
+  - name: horizon
+    folder: Horizon
+    type: file
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

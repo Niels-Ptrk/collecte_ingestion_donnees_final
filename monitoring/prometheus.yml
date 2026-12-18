@@ -1,0 +1,14 @@
+# Prometheus lit les métriques du pipeline toutes les 15 s (séance 5).
+# La cible est monitoring/exporter.py (étape 5, à écrire), lancé sur la machine :
+#   python -m monitoring.exporter        -> http://localhost:9108/metrics
+global:
+  scrape_interval: 15s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: horizon-pipeline
+    static_configs:
+      - targets: ["host.docker.internal:9108"]
