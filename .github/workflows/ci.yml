@@ -1,0 +1,45 @@
+# Vérifications automatiques sur chaque PR et sur main : on ne fusionne qu'une PR verte.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  tests:
+    name: Tests Python
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest
+
+  secrets:
+    name: Aucun secret dans le dépôt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Aucun fichier .env commité
+        run: |
+          if git ls-files | grep -E '(^|/)\.env$'; then
+            echo "::error::Un fichier .env est commité : le retirer (git rm --cached) et changer les mots de passe."
+            exit 1
+          fi
+      - name: Aucun mot de passe écrit en clair
+        run: |
+          # Cherche "password = 'xxx'", "IDENTIFIED BY xxx", "PWD=xxx" avec une vraie valeur.
+          # Les modèles (.env.example vide) et les variables de substitution (&staging_pwd) passent.
+          if git grep -n -I -i -E "(password|passwd|pwd)[[:space:]]*[:=][[:space:]]*['\"]?[A-Za-z0-9!@#%^*_+-]{4,}|identified by[[:space:]]+\"?[A-Za-z0-9!@#%^*_+-]{4,}" -- . ':!*.md' ':!.github/workflows/ci.yml'; then
+            echo "::error::Mot de passe en clair trouvé ci-dessus : le mettre dans .env et changer le mot de passe."
+            exit 1
+          fi
+      - name: Fichiers texte en UTF-8
+        run: |
+          bad=$(git ls-files -z | xargs -0 file --mime-encoding | grep -E 'utf-16|utf-32' || true)
+          if [ -n "$bad" ]; then echo "::error::Fichiers non UTF-8 : $bad"; exit 1; fi

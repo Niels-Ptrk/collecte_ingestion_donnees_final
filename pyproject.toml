@@ -1,0 +1,10 @@
+[project]
+name = "horizon-pipeline"
+version = "0.1.0"
+description = "Projet final M1 Collecte & ingestion : pipeline USGS, NASA EONET et OurAirports vers Oracle"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-q"
